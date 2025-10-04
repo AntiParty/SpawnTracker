@@ -16,17 +16,15 @@ namespace MEGABONK_SIMPLE_MOD
             MODNAME = "SpawnLogger",
             AUTHOR = "Antiparty",
             GUID = AUTHOR + "_" + MODNAME,
-            VERSION = "0.4.2";
+            VERSION = "0.4.3";
 
         public Plugin() => log = Log;
 
         public override void Load()
         {
             log.LogInfo($"Loading {MODNAME} v{VERSION} by {AUTHOR}");
-
             var harmony = new Harmony(GUID);
             harmony.PatchAll();
-
             log.LogInfo($"{MODNAME} loaded successfully!");
         }
 
@@ -47,26 +45,94 @@ namespace MEGABONK_SIMPLE_MOD
         }
     }
 
-    // --- GUI Overlay for unopened chests ---
+    // --- Static ShadyGuy Tracker ---
+    public static class ShadyGuyTracker
+    {
+        public static int total = 0;
+        public static int interacted = 0;
+
+        public static void Reset()
+        {
+            total = 0;
+            interacted = 0;
+        }
+    }
+
+    // --- GUI Overlay ---
     public class ChestOverlay : MonoBehaviour
     {
-        private GUIStyle style;
+        private GUIStyle textStyle;
+        private GUIStyle boxStyle;
         private Rect boxRect;
-
-        void Start()
-        {
-            style = new GUIStyle { fontSize = 16, normal = { textColor = Color.yellow } };
-            boxRect = new Rect(10, Screen.height * 0.8f, 220, 50);
-        }
+        private Texture2D bgTex;
+        private bool stylesReady = false;
 
         void OnGUI()
         {
-            if (Plugin.disableTracker || ChestTracker.totalChests == 0) return;
+            if (!stylesReady)
+            {
+                SetupStyles();
+                stylesReady = true;
+            }
 
-            GUI.Label(new Rect(boxRect.x + 10, boxRect.y + 5, 200, 20),
-                $"Total spawned: {ChestTracker.totalChests}", style);
-            GUI.Label(new Rect(boxRect.x + 10, boxRect.y + 25, 200, 20),
-                $"Unopened: {ChestTracker.unopenedChests}", style);
+            if (Plugin.disableTracker)
+                return;
+
+            GUI.BeginGroup(boxRect, GUIContent.none, boxStyle);
+            try
+            {
+                DrawShadowedLabel(new Rect(10, 8, 230, 25), $"Chests: {ChestTracker.unopenedChests}/{ChestTracker.totalChests}");
+                DrawShadowedLabel(new Rect(10, 32, 230, 25), $"ShadyGuys: {ShadyGuyTracker.interacted}/{ShadyGuyTracker.total}");
+
+                if (ChestTracker.totalChests == 0 && ShadyGuyTracker.total == 0)
+                    DrawShadowedLabel(new Rect(10, 56, 230, 25), "Waiting for spawns...");
+            }
+            finally
+            {
+                GUI.EndGroup();
+            }
+        }
+
+        private void SetupStyles()
+        {
+            // Text style
+            textStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 20,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.UpperLeft
+            };
+            textStyle.normal.textColor = Color.white;
+
+            // Background box (semi-transparent black)
+            bgTex = new Texture2D(1, 1);
+            bgTex.SetPixel(0, 0, new Color(0, 0, 0, 0.5f));
+            bgTex.Apply();
+
+            boxStyle = new GUIStyle(GUI.skin.box);
+            boxStyle.normal.background = bgTex;
+            boxStyle.border = new RectOffset(); // ← use default constructor
+            boxStyle.border.left = 6;
+            boxStyle.border.right = 6;
+            boxStyle.border.top = 6;
+            boxStyle.border.bottom = 6;
+
+            // Position bottom-left
+            boxRect = new Rect(10, Screen.height * 0.8f, 250, 70);
+        }
+
+        private void DrawShadowedLabel(Rect position, string text)
+        {
+            if (textStyle == null) return;
+
+            // Shadow
+            Color originalColor = textStyle.normal.textColor;
+            textStyle.normal.textColor = Color.black;
+            GUI.Label(new Rect(position.x + 2, position.y + 2, position.width, position.height), text, textStyle);
+
+            // Main text
+            textStyle.normal.textColor = originalColor;
+            GUI.Label(position, text, textStyle);
         }
     }
 
@@ -86,7 +152,8 @@ namespace MEGABONK_SIMPLE_MOD
             ChestTracker.unopenedChests += __instance.numChests;
             Plugin.log.LogInfo($"[SpawnLogger] Chests spawned: {__instance.numChests}");
 
-            if (!overlaySpawned)
+            // Spawn overlay once
+            if (!overlaySpawned || GameObject.FindObjectOfType<ChestOverlay>() == null)
             {
                 overlaySpawned = true;
                 ClassInjector.RegisterTypeInIl2Cpp<ChestOverlay>();
@@ -110,13 +177,11 @@ namespace MEGABONK_SIMPLE_MOD
         public static void Postfix_SpawnShit(SpawnInteractables __instance)
         {
             if (Plugin.disableTracker) return;
-            Plugin.log.LogInfo(
-                $"[SpawnLogger] Totals -> Chests: {__instance.numChests}, Shrines: {__instance.numShrines}, Rails: {__instance.numRails}"
-            );
+            Plugin.log.LogInfo($"[SpawnLogger] Totals -> Chests: {__instance.numChests}, Shrines: {__instance.numShrines}, Rails: {__instance.numRails}");
         }
     }
 
-    // --- Harmony patches for TrackStats to track chests being opened ---
+    // --- Harmony patch for TrackStats (chests opened) ---
     [HarmonyPatch(typeof(TrackStats))]
     public static class TrackStatsPatches
     {
@@ -135,19 +200,14 @@ namespace MEGABONK_SIMPLE_MOD
     [HarmonyPatch(typeof(InteractableShadyGuy))]
     public static class ShadyGuyPatches
     {
-        private static int totalShadyGuys = 0;
-        private static int interactedShadyGuys = 0;
-
         [HarmonyPostfix]
         [HarmonyPatch("Start")]
         public static void Postfix_Start(InteractableShadyGuy __instance)
         {
             if (Plugin.disableTracker) return;
 
-            totalShadyGuys++;
-            Plugin.log.LogInfo(
-                $"[ShadyGuy] Spawned new ShadyGuy (Total: {totalShadyGuys}) | Rarity: {__instance.rarity}"
-            );
+            ShadyGuyTracker.total++;
+            Plugin.log.LogInfo($"[ShadyGuy] Spawned new ShadyGuy (Total: {ShadyGuyTracker.total}) | Rarity: {__instance.rarity}");
         }
 
         [HarmonyPostfix]
@@ -156,10 +216,8 @@ namespace MEGABONK_SIMPLE_MOD
         {
             if (Plugin.disableTracker || !__result) return;
 
-            interactedShadyGuys++;
-            Plugin.log.LogInfo(
-                $"[ShadyGuy] Interacted with ShadyGuy! (Interacted: {interactedShadyGuys}/{totalShadyGuys})"
-            );
+            ShadyGuyTracker.interacted++;
+            Plugin.log.LogInfo($"[ShadyGuy] Interacted with ShadyGuy! ({ShadyGuyTracker.interacted}/{ShadyGuyTracker.total})");
         }
 
         [HarmonyPostfix]
@@ -167,18 +225,26 @@ namespace MEGABONK_SIMPLE_MOD
         public static void Postfix_Disappear(InteractableShadyGuy __instance)
         {
             if (Plugin.disableTracker) return;
-
-            Plugin.log.LogInfo($"[ShadyGuy] A ShadyGuy has disappeared (Rarity: {__instance.rarity})");
+            Plugin.log.LogInfo($"[ShadyGuy] A ShadyGuy disappeared (Rarity: {__instance.rarity})");
         }
     }
 
     // --- Round Start/End Hooks ---
-    [HarmonyPatch(typeof(GameManager), "StartPlaying")]
     public static class Patch_GameManager_StartPlaying
     {
+        internal static bool firstStartHandled = false; // shared flag between patches
+
         private static void Postfix()
         {
-            // Enable tracking for the current round
+            // Only reset at the start of a *new* session, not mid-load
+            if (!firstStartHandled)
+            {
+                ChestTracker.Reset();
+                ShadyGuyTracker.Reset();
+                Plugin.log.LogInfo("[SpawnLogger] Round initialized: Counters reset once.");
+                firstStartHandled = true;
+            }
+
             Plugin.disableTracker = false;
             Plugin.log.LogInfo("[SpawnLogger] Round started: Tracking enabled.");
         }
@@ -189,9 +255,13 @@ namespace MEGABONK_SIMPLE_MOD
     {
         private static void Postfix()
         {
-            // Disable tracking and reset counters for the next round
             Plugin.disableTracker = true;
             ChestTracker.Reset();
+            ShadyGuyTracker.Reset();
+
+            // Allow reset again when a new round starts
+            Patch_GameManager_StartPlaying.firstStartHandled = false;
+
             Plugin.log.LogInfo("[SpawnLogger] Round ended: Tracking paused and counters reset.");
         }
     }

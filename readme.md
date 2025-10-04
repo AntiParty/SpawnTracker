@@ -12,4 +12,5 @@ UnityEngine.IMGUIModule.dll
 Assembly-CSharp.dll
 BepInEx.Unity.IL2CPP.dll
 0Harmony.dll
+TextRenderingModule.dll
 ```
