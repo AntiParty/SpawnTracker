@@ -1,16 +1,16 @@
-files I added as reference:
+# SpawnTracker
+
+MegaBonk overlay that counts chests, ShadyGuys, charge shrines and Moai on the current stage.
+See [the mod page readme](thunderstore_packaging/README.md) for what it shows.
+
+## Building
+
+1. Install BepInEx (IL2CPP) for MegaBonk and start the game once so BepInEx generates its `interop` folder.
+   Do this again after a game update.
+2. Run `dotnet build -c Release`. The mod is written to `bin/Release/net6.0/SpawnTracker.dll`.
+
+The build reads the Thunderstore Mod Manager `Default` profile. For any other install, pass its BepInEx folder:
+
 ```
-Il2CppInterop.Runtime.dll
-UnityEngine.dll
-UnityEngine.CoreModule.dll
-BepInEx.Core.dll
-UnityEngine.UI.dll
-UnityEngine.PhysicsModule.dll
-Unity.TextMeshPro.dll
-Il2Cppmscorlib.dll
-UnityEngine.IMGUIModule.dll
-Assembly-CSharp.dll
-BepInEx.Unity.IL2CPP.dll
-0Harmony.dll
-TextRenderingModule.dll
+dotnet build -c Release -p:BepInExDir="D:\SteamLibrary\steamapps\common\Megabonk\BepInEx"
 ```
